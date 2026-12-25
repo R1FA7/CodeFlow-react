@@ -1,0 +1,19 @@
+# The database and the API with its judge. Run the frontend with npm run dev.
+services:
+  mongo:
+    image: mongo:8
+    volumes: [mongo:/data/db]
+  api:
+    build: ./backend
+    depends_on: [mongo]
+    ports: ["3000:3000"]
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://mongo:27017/codeflow
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET, for example with openssl rand -hex 32}
+      FRONTEND_URL: http://localhost:5173
+    # Room for a few programs at once, and nothing for a runaway one.
+    mem_limit: 2g
+    pids_limit: 512
+volumes:
+  mongo:

@@ -1,23 +1,31 @@
 import jwt from 'jsonwebtoken'
+import { env } from '../config/env.js'
+import User from '../models/user.js'
 import { ApiError } from '../utils/ApiError.js'
 
-export const verifyJWT = async (req,res,next) => {
+const readUser = async (req) => {
+  const { token } = req.cookies
+  if (!token) return null
+  let decoded
   try {
-    // const authHeader = req.headers.authorization
-    // if(!authHeader || !authHeader.startsWith('Bearer')) throw new ApiError(401, 'No token found')
-
-    // const token = authHeader.split(' ')[1]
-    const token = req.cookies.token 
-    if(!token) {
-      console.log('No token in cookies')
-      throw new ApiError(401, 'No token found')
-    }
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    req.user = {id: decoded.id}
-    next()
-  } catch (error) {
-    console.error('JWT Error:', error.message);
-    res.status(401).json({ success: false, message: 'Invalid or expired token' });
-
+    decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] })
+  } catch {
+    return null
   }
+  const user = await User.findById(decoded.id).select('username admin setter tokenVersion transactions')
+  // Changing the password bumps tokenVersion, which signs out every other device.
+  if (!user || (user.tokenVersion || 0) !== (decoded.v || 0)) return null
+  return { id: user._id.toString(), username: user.username, admin: !!user.admin, doc: user }
+}
+
+export const verifyJWT = async (req, res, next) => {
+  req.user = await readUser(req)
+  if (!req.user) throw new ApiError(401, 'Log in to continue')
+  next()
+}
+
+// For pages anyone can open but that show more to someone logged in.
+export const optionalAuth = async (req, res, next) => {
+  req.user = await readUser(req)
+  next()
 }

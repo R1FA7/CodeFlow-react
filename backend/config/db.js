@@ -1,11 +1,9 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose'
 
-const connectDB = async()=>{
-  try{
-    await mongoose.connect(process.env.MONGODB_URI)
-    console.log("DB connected")
-  } catch(err){
-    console.log("DB connection failed ",err.message)
-  }
+const connectDB = async (uri) => {
+  mongoose.set('strictQuery', true)
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10_000 })
+  console.log('Database connected')
 }
+
 export default connectDB

@@ -1,182 +1,107 @@
-import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import Submission from '../models/submission.js';
-import User from "../models/user.js";
-import { ApiError } from "../utils/ApiError.js";
-import { ApiResponse } from "../utils/ApiResponse.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { loginSchema, signupSchema, updateMeSchema } from "../validations/user.validation.js";
+import bcrypt from 'bcrypt'
+import jwt from 'jsonwebtoken'
+import { env } from '../config/env.js'
+import User from '../models/user.js'
+import { accountOf, buildProfile } from '../services/users.js'
+import { ApiError } from '../utils/ApiError.js'
+import { ApiResponse } from '../utils/ApiResponse.js'
+import { matchName } from '../utils/match.js'
+import { offsetFrom } from '../utils/offset.js'
+import { loginSchema, signupSchema, updateMeSchema } from '../validations/user.validation.js'
+
+const DAY = 24 * 60 * 60 * 1000
 
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-  maxAge: 24 * 60 * 60 * 1000
+  secure: env.isProd,
+  sameSite: env.isProd ? 'none' : 'lax',
+  path: '/',
 }
-export const signUp = asyncHandler(async(req,res)=>{
-  const {name, username, email, password} = signupSchema.parse(req.body)
 
-  const existing = await User.findOne({
-    $or: [{email}, {username}]
-  })
+const startSession = (res, user) => {
+  const token = jwt.sign({ id: user._id, v: user.tokenVersion || 0 }, env.jwtSecret, { expiresIn: '7d' })
+  res.cookie('token', token, { ...cookieOptions, maxAge: 7 * DAY })
+}
 
-  if(existing) throw new ApiError(409, 'User already exists')
+// Compared against when the account doesn't exist, so both answers take equally long.
+const DUMMY_HASH = bcrypt.hashSync('no such account', 10)
 
-  const user = await User.create({
-    name, username, email, password
-  })
+export const signUp = async (req, res) => {
+  const { name, username, email, password } = signupSchema.parse(req.body)
 
-  const token = jwt.sign(
-    {id: user._id},
-    process.env.JWT_SECRET,
-    {expiresIn:'1d'}
-  )
+  if (await User.exists({ email: matchName(email) })) throw new ApiError(409, 'That email already has an account')
+  if (await User.exists({ username: matchName(username) })) throw new ApiError(409, 'That username is taken')
 
-  res.cookie('token', token, cookieOptions)
+  const user = await User.create({ name, username, email, password })
+  startSession(res, user)
+  res.status(201).json(new ApiResponse(201, await accountOf(user), 'Account created'))
+}
 
-  const safeUser = user.toObject();
-  delete safeUser.password;
-
-  return res.status(201).json(new ApiResponse(201, safeUser, 'User Signed up successfully'))
-})
-
-export const login = asyncHandler(async(req,res)=>{
-  const {login, password} = loginSchema.parse(req.body)
+export const login = async (req, res) => {
+  const { login, password } = loginSchema.parse(req.body)
 
   const user = await User.findOne(
-    login.includes('@') ? {email: login} : {username: login}
+    login.includes('@') ? { email: matchName(login) } : { username: matchName(login) }
   )
+  const matched = await bcrypt.compare(password, user?.password || DUMMY_HASH)
+  if (!user || !matched) throw new ApiError(401, 'Wrong username or password')
 
-  if(!user) throw new ApiError(404,'User not found')
+  startSession(res, user)
+  res.json(new ApiResponse(200, await accountOf(user), 'Logged in'))
+}
 
-  const matched = await bcrypt.compare(password, user.password)
-  if(!matched) throw new ApiError(400, 'Invalid Credential')
+export const logout = (req, res) => {
+  res.clearCookie('token', cookieOptions)
+  res.json(new ApiResponse(200, null, 'Logged out'))
+}
 
-  const token = jwt.sign(
-    {id: user._id},
-    process.env.JWT_SECRET,
-    {expiresIn:'1d'}
+export const getMe = async (req, res) => {
+  const user = await User.findById(req.user.id)
+  if (!user) throw new ApiError(401, 'Log in to continue')
+  res.json(new ApiResponse(200, await accountOf(user), 'Fetched user'))
+}
+
+export const updateMe = async (req, res) => {
+  const filled = Object.fromEntries(
+    Object.entries(req.body || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined)
   )
+  const { name, username, email, currentPassword, password } = updateMeSchema.parse(filled)
 
-  res.cookie('token', token, cookieOptions)
+  const user = await User.findById(req.user.id)
+  if (!user) throw new ApiError(401, 'Log in to continue')
 
-  const safeUser = user.toObject();
-  delete safeUser.password;
-
-  return res.status(200).json(new ApiResponse(200, safeUser, 'User Signed in successfully'))
-})
-
-export const logout = asyncHandler(async(req,res)=>{
-  res.clearCookie('token',cookieOptions)
-  return res.status(200).json(new ApiResponse(200,null, 'Logged out successfully'))
-})
-
-export const getMe = asyncHandler(async(req,res)=>{
-  const loggedUser = await User.findById(req.user.id)
-  if(!loggedUser) throw new ApiError(401, 'No user')
-  res.status(200).json(new ApiResponse(200,{
-    name: loggedUser.name, username: loggedUser.username, email: loggedUser.email, admin:loggedUser.admin, setter: loggedUser.setter 
-  }, 'Fetched user successfully'))
-})
-export const updateMe = asyncHandler(async (req, res) => {
-  // Parse and validate - removes empty strings
-  const cleanedBody = Object.fromEntries(
-    Object.entries(req.body).filter(([_, v]) => v !== '' && v !== null && v !== undefined)
-  );
-
-  const validatedData = updateMeSchema.parse(cleanedBody);
-
-  const loggedUser = await User.findById(req.user.id);
-  if (!loggedUser) throw new ApiError(404, 'User not found');
-
-  // Check if at least one field is being updated
-  const hasUpdates = Object.keys(validatedData).some(
-    key => key !== 'confirmPassword' && validatedData[key]
-  );
-  
-  if (!hasUpdates) {
-    throw new ApiError(400, 'Please provide at least one field to update');
-  }
-
-  // Check for duplicates only for fields being updated
-  const { name, email, username, password, confirmPassword } = validatedData;
-  console.log(validatedData)
-  const orConditions = [];
-  if (email) orConditions.push({ email });
-  if (username) orConditions.push({ username });
-
-  if (orConditions.length > 0) {
-    const duplicate = await User.findOne({
-      $or: orConditions,
-      _id: { $ne: loggedUser._id }
-    });
-    
-    if (duplicate) {
-      const field = duplicate.email === email ? 'Email' : 'Username';
-      throw new ApiError(409, `${field} already exists`);
+  const emailChanged = email && email !== user.email
+  if (emailChanged || password) {
+    if (!currentPassword) throw new ApiError(400, 'Enter your current password to change your email or password')
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
+      throw new ApiError(400, 'Your current password is wrong')
     }
   }
 
-  // Update only provided fields
-  if (name) loggedUser.name = name;
-  if (username) loggedUser.username = username;
-  if (email) loggedUser.email = email;
-  
-  if (password) {
-    if (password !== confirmPassword) throw new ApiError(400, 'Passwords do not match');
-    loggedUser.password = password;
+  const others = { _id: { $ne: user._id } }
+  if (emailChanged && (await User.exists({ ...others, email: matchName(email) }))) {
+    throw new ApiError(409, 'That email already has an account')
+  }
+  if (username && (await User.exists({ ...others, username: matchName(username) }))) {
+    throw new ApiError(409, 'That username is taken')
   }
 
-  await loggedUser.save();
-  
-  const safeUser = loggedUser.toObject();
-  delete safeUser.password;
-  
-  res.status(200).json(
-    new ApiResponse(200, safeUser, "Profile updated successfully")
-  );
-});
+  if (name) user.name = name
+  if (username) user.username = username
+  if (email) user.email = email
+  if (password) {
+    user.password = password
+    user.tokenVersion = (user.tokenVersion || 0) + 1
+  }
+  if (!user.isModified()) throw new ApiError(400, 'Nothing to change')
 
-export const getUserOverview = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id).populate({
-    path: "transactions",
-    model: "Transaction",
-    populate: { path: "contest", model: "Contest", select: "contestDate" },
-  });
+  await user.save()
+  if (password) startSession(res, user)
+  res.json(new ApiResponse(200, await accountOf(user), password ? 'Password changed' : 'Profile saved'))
+}
 
-  if (!user) throw new ApiError(404, "User not found");
-
-  const transactions = user.transactions || []
-
-  // Overview
-  const solvedProblemsCount = Number(
-    await Submission.countDocuments({ submittedBy: user._id, message: "Accepted" })
-  ) || 0;
-
-  const ratingValue = await user.rating();
-  const rating = Number(ratingValue) || 0; 
-
-  const overview = {
-    rating,
-    admin: user.admin || false,
-    contestCount: transactions.length || 0,
-    solvedProblemsCount,
-  };
-
-  // rating history
-  let cumulative = 0;
-  const ratingHistory = transactions.map((t) => {
-    const delta = Number(t.delta) || 0
-    cumulative += delta;
-    return {
-      rating: cumulative,
-      contestDate: t.contest?.contestDate || null,
-    };
-  });
-
-  const data = { overview, ratingHistory };
-  console.log(data)
-  return res
-    .status(200)
-    .json(new ApiResponse(200, data, "User overview data fetched successfully"));
-});
+export const getUserOverview = async (req, res) => {
+  const user = await User.findById(req.user.id)
+  if (!user) throw new ApiError(401, 'Log in to continue')
+  res.json(new ApiResponse(200, await buildProfile(user, offsetFrom(req)), 'Fetched overview'))
+}

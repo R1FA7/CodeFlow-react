@@ -1,12 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
-import { getMe } from "../api/auth"
+import { useQuery } from "@tanstack/react-query";
+import { getMe } from "../api/auth";
 
-//instead of context API
-export const useCurrentUser = () => {
-  return useQuery({
-    queryKey: ["currentUser"],
-    queryFn: getMe,
-    retry: 1,
-    staleTime: 1000*60*5
-  })
-}
+/** `data` is the account, or null for a visitor. */
+export const useCurrentUser = () =>
+  useQuery({ queryKey: ["currentUser"], queryFn: getMe, staleTime: 5 * 60 * 1000 });

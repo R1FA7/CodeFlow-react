@@ -1,26 +1,25 @@
-import { Schema, SchemaTypes, model } from "mongoose";
+import { Schema, SchemaTypes, model } from 'mongoose'
 
-const contestSchema = new Schema({
-    level: {
-        type: String,
-        enum: ["Beginner", "Intermediate", "Expert"],
-    },
+export const LEVELS = ['Beginner', 'Intermediate', 'Expert']
+
+const contestSchema = new Schema(
+  {
+    level: { type: String, enum: LEVELS },
     round: Number,
-    setter: {
-        type: SchemaTypes.ObjectId,
-        ref: "User",
-    },
-    problems: [
-        {
-            type: SchemaTypes.ObjectId,
-            ref: "Problem",
-        },
-    ],
+    setter: { type: SchemaTypes.ObjectId, ref: 'User', index: true },
+    problems: [{ type: SchemaTypes.ObjectId, ref: 'Problem' }],
     contestDate: Date,
-    duration: Number,
+    // What the setter asked for. An admin decides contestDate.
+    proposedDate: Date,
+    duration: Number, // milliseconds
     published: { type: Boolean, default: false },
-});
+    rated: { type: Boolean, default: false },
+  },
+  { timestamps: true }
+)
 
-const Contest = model("Contest", contestSchema);
+contestSchema.index({ published: 1, contestDate: -1 })
 
-export default Contest;
+const Contest = model('Contest', contestSchema)
+
+export default Contest

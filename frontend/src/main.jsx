@@ -1,31 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App.jsx";
+import { setSignedOutHandler } from "./api/client";
+import App from "./App";
 import "./index.css";
 
-const queryClient = new QueryClient();
-// ({
-//   defaultOptions: {
-//     queries: {
-//       gcTime: 1000 * 60 * 60 * 24,
-//       staleTime: 10000,
-//       refetchOnWindowFocus: false,
-//       refetchOnReconnect: false,
-//       refetchOnMount: false,
-//     },
-//   },
-// });
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      // A 4xx answer won't change on a second try.
+      retry: (count, error) => count < 2 && !(error.status >= 400 && error.status < 500),
+    },
+  },
+});
 
-// const persister = createSyncStoragePersister({
-//   storage: window.localStorage,
-//   key: "codeflow-cache",
-// });
+setSignedOutHandler(() => queryClient.setQueryData(["currentUser"], null));
 
 createRoot(document.getElementById("root")).render(
-  <QueryClientProvider
-    client={queryClient}
-    // persistOptions={{ persister }}
-  >
-    <App />
-  </QueryClientProvider>
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>
+  </StrictMode>
 );

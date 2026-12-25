@@ -1,27 +1,9 @@
-import { API_PATHS } from "../utils/apiPaths"
-import { axiosInstance } from "../utils/axiosInstance"
+import { getData, request } from "./client";
 
-export const getContest = async(id) => {
-  const res = await axiosInstance.get(API_PATHS.CONTESTS.GET_CONTEST(id))
-  return res?.data
-}
-
-export const getPastContests = async() => {
-  const res = await axiosInstance.get(API_PATHS.CONTESTS.GET_PAST)
-  return res?.data
-}
-
-export const getCurrentContest = async() => {
-  const res = await axiosInstance.get(API_PATHS.CONTESTS.GET_CURRENT)
-  return res?.data
-}
-
-export const getUpcomingContests = async() => {
-  const res = await axiosInstance.get(API_PATHS.CONTESTS.GET_UPCOMING)
-  return res?.data
-}
-
-export const createContest = async(formData) => {
-  const res = await axiosInstance.post(API_PATHS.CONTESTS.CREATE,formData)
-  return res?.data 
-}
+export const getContest = (id) => getData(`/contests/${id}`);
+export const getStandings = (id) => getData(`/contests/${id}/standings`);
+export const getPastContests = () => getData("/contests/pastContests");
+export const getCurrentContests = () => getData("/contests/currentContest");
+export const getUpcomingContests = () => getData("/contests/upcomingContests");
+export const getMyContests = () => getData("/contests/mine");
+export const createContest = (contest) => request("/contests", { method: "POST", body: contest });

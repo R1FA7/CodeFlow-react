@@ -1,13 +1,27 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CodeFlow</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/balloon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#f4f7fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121b28" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CodeFlow" />
+    <meta name="twitter:card" content="summary" />
+    <script>
+      // Runs before the first paint so the page never flashes in the wrong colours.
+      try {
+        var saved = localStorage.getItem("theme");
+      } catch (e) {}
+      document.documentElement.dataset.theme =
+        saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>CodeFlow needs JavaScript to run its code editor. Please turn it on and reload.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

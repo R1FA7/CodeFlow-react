@@ -1,162 +1,70 @@
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
-import { ToastContainer } from "react-toastify";
-import { AdminPage } from "./features/admin/pages/AdminPage";
-import { LoginPage } from "./features/auth/pages/LoginPage";
-import { RegisterPage } from "./features/auth/pages/RegisterPage";
-import { SettingsPage } from "./features/auth/pages/SettingsPage";
-import { DashboardLayout } from "./features/common/components/DashboardLayout";
-import { ProtectedRoute } from "./features/common/components/ProtectedRoute";
-import { PublicRoute } from "./features/common/components/PublicRoute";
-import { Unauthorized } from "./features/common/components/Unauthorized";
-import { LandingPage } from "./features/common/landingpage/pages/LandingPage";
-import { ContestPage } from "./features/contest/pages/ContestPage";
-import { ContestsPage } from "./features/contest/pages/ContestsPage";
-import { HostContestPage } from "./features/hosting/pages/HostContestPage";
-import { OverviewPage } from "./features/overview/pages/OverviewPage";
-import { PlaygroundPage } from "./features/playground/pages/PlaygroundPage";
-import { ProblemPage } from "./features/problemSet/pages/ProblemPage";
-import { ProblemSetPage } from "./features/problemSet/pages/ProblemSetPage";
-import { SubmissionsPage } from "./features/submission/SubmissionsPage";
+import { Shell } from "./components/Shell";
+import { Toaster } from "./components/Toast";
+import { Loading } from "./components/ui";
+import { HomePage } from "./features/home/HomePage";
+import { RequireUser, VisitorOnly } from "./features/auth/guards";
+import { CrashPage, NotFoundPage } from "./features/system/pages";
 
-const router = createBrowserRouter([
+// Each page loads its own code, so the home page doesn't pay for the editor.
+const page = (load, name) => async () => ({ Component: (await load())[name] });
+
+const auth = () => import("./features/auth/AuthPages");
+const playground = () => import("./features/playground/PlaygroundPage");
+const problem = () => import("./features/problems/ProblemPage");
+
+const routes = [
   {
-    path: "/",
-    element: <LandingPage />,
+    element: <Shell />,
+    errorElement: <CrashPage />,
+    HydrateFallback: Loading,
+    children: [
+      { path: "/", element: <HomePage /> },
+      { path: "/contests", lazy: page(() => import("./features/contest/ContestsPage"), "ContestsPage") },
+      { path: "/contests/:contestId", lazy: page(() => import("./features/contest/ContestPage"), "ContestPage") },
+      { path: "/contests/:contestId/problems/:problemId", lazy: page(problem, "ProblemPage") },
+      { path: "/problemset", lazy: page(() => import("./features/problems/ProblemSetPage"), "ProblemSetPage") },
+      { path: "/problems/:problemId", lazy: page(problem, "ProblemPage") },
+      { path: "/leaderboard", lazy: page(() => import("./features/leaderboard/LeaderboardPage"), "LeaderboardPage") },
+      { path: "/u/:username", lazy: page(() => import("./features/profile/ProfilePage"), "ProfilePage") },
+      { path: "/playground", lazy: page(playground, "PlaygroundPage") },
+      { path: "/playground/share/:shareId", lazy: page(playground, "PlaygroundPage") },
+      {
+        element: <VisitorOnly />,
+        children: [
+          { path: "/login", lazy: page(auth, "LoginPage") },
+          { path: "/register", lazy: page(auth, "RegisterPage") },
+        ],
+      },
+      {
+        element: <RequireUser />,
+        children: [
+          { path: "/overview", lazy: page(() => import("./features/profile/OverviewPage"), "OverviewPage") },
+          { path: "/submissions", lazy: page(() => import("./features/submissions/SubmissionsPage"), "SubmissionsPage") },
+          { path: "/snippets", lazy: page(() => import("./features/playground/SnippetsPage"), "SnippetsPage") },
+          { path: "/settings", lazy: page(() => import("./features/auth/SettingsPage"), "SettingsPage") },
+        ],
+      },
+      {
+        element: <RequireUser role="setter" />,
+        children: [{ path: "/host-contest", lazy: page(() => import("./features/hosting/HostContestPage"), "HostContestPage") }],
+      },
+      {
+        element: <RequireUser role="admin" />,
+        children: [{ path: "/admin", lazy: page(() => import("./features/admin/AdminPage"), "AdminPage") }],
+      },
+      { path: "*", element: <NotFoundPage /> },
+    ],
   },
-  {
-    path: "/register",
-    element: (
-      <PublicRoute>
-        <RegisterPage />
-      </PublicRoute>
-    ),
-  },
-  {
-    path: "/login",
-    element: (
-      <PublicRoute>
-        <LoginPage />,
-      </PublicRoute>
-    ),
-  },
-  {
-    path: "/overview",
-    element: (
-      <ProtectedRoute>
-        <DashboardLayout>
-          <OverviewPage />
-        </DashboardLayout>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/settings",
-    element: (
-      <ProtectedRoute>
-        <DashboardLayout>
-          <SettingsPage />
-        </DashboardLayout>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/problemset",
-    element: (
-      <DashboardLayout>
-        <ProblemSetPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/problems/:problemId",
-    element: (
-      <DashboardLayout>
-        <ProblemPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/contests",
-    element: (
-      <DashboardLayout>
-        <ContestsPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/contests/:contestId",
-    element: (
-      <DashboardLayout>
-        <ContestPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/contests/:contestId/problems/:problemId",
-    element: (
-      <DashboardLayout>
-        <ProblemPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/submissions",
-    element: (
-      <ProtectedRoute>
-        <DashboardLayout>
-          <SubmissionsPage />
-        </DashboardLayout>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/host-contest",
-    element: (
-      <ProtectedRoute>
-        <DashboardLayout>
-          <HostContestPage />
-        </DashboardLayout>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/admin",
-    element: (
-      <ProtectedRoute>
-        <DashboardLayout>
-          <AdminPage />
-        </DashboardLayout>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/playground",
-    element: (
-      <DashboardLayout>
-        <PlaygroundPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/playground/share/:shareId",
-    element: (
-      <DashboardLayout>
-        <PlaygroundPage />
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: "/unauthorized",
-    element: <Unauthorized />,
-  },
-]);
-function App() {
+];
+
+const router = createBrowserRouter(routes);
+
+export default function App() {
   return (
-    <div>
-      <ToastContainer />
+    <>
       <RouterProvider router={router} />
-    </div>
+      <Toaster />
+    </>
   );
 }
-
-export default App;

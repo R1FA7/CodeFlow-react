@@ -1,127 +1,155 @@
-import Contest from '../models/contest.js';
-import Problem from '../models/problem.js';
-import TestCase from '../models/testcase.js';
-import { ApiError } from "../utils/ApiError.js";
-import { ApiResponse } from "../utils/ApiResponse.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { contestSchema } from '../validations/contest.validation.js';
+import Contest from '../models/contest.js'
+import Problem from '../models/problem.js'
+import Submission from '../models/submission.js'
+import TestCase from '../models/testcase.js'
+import User from '../models/user.js'
+import { canSeeProblems, contestName, contestState } from '../services/contests.js'
+import { computeStandings } from '../services/standings.js'
+import { publicUser } from '../services/users.js'
+import { ApiError } from '../utils/ApiError.js'
+import { ApiResponse } from '../utils/ApiResponse.js'
+import { contestSchema } from '../validations/contest.validation.js'
+import { progressOf } from './problemController.js'
 
-export const getContest = asyncHandler(async(req,res)=>{
-  const contestData = await Contest.findById(req.params.id).populate('problems');
-  if(!contestData) throw new ApiError(404, 'contest not found')
-  const contest = {
-    contestName: `Codeflow ${contestData.level} Contest ${contestData.round}`,
-    problems: contestData.problems.map(({ _id, id, title }) => ({
-      _id,
-      id,
-      title,
-    })),
-    contestDate: contestData.contestDate,
-    duration: contestData.duration,
-  };
-  res.status(200).json(new ApiResponse(200,contest,'Fetched contest successfully'));
+// Only the fields a visitor may see. Never populate a whole user here.
+const SETTER = { path: 'setter', select: 'name username' }
+
+const summary = (contest) => ({
+  id: contest._id,
+  contestName: contestName(contest),
+  level: contest.level,
+  round: contest.round,
+  state: contestState(contest),
+  contestDate: contest.contestDate,
+  duration: contest.duration,
+  problemCount: contest.problems.length,
+  setter: publicUser(contest.setter),
 })
 
-export const getPastContests = asyncHandler(async(req,res)=>{
-  const currentDate = new Date()
-  const info = await Contest.find({
-    contestDate:{$ne: null},
-    $expr:{
-      $lt: [
-        {$add: ['$contestDate', '$duration']},
-        currentDate
-      ]
-    }
-  }).populate('problems').populate('setter')
-  const past = info.map((contest)=>({
-    id: contest._id,
-    date: contest.contestDate,
-    contestName: `Codeflow ${contest.level} Contest ${contest.round}`,
-    problems: contest.problems.map(({ _id, title }) => ({
-        _id,
-        title,
-    })),
-    setter: contest.setter
-  }))
-  res.status(200).json(new ApiResponse(200,past,'Fetched past contests successfully'))
-})
+const participantsOf = async (contestIds) => {
+  const rows = await Submission.aggregate([
+    { $match: { contest: { $in: contestIds } } },
+    { $group: { _id: { contest: '$contest', user: '$submittedBy' } } },
+    { $group: { _id: '$_id.contest', count: { $sum: 1 } } },
+  ])
+  return new Map(rows.map((r) => [String(r._id), r.count]))
+}
 
-export const getCurrentContest = asyncHandler(async(req,res)=>{
-  const currentDate = new Date()
-  const info = await Contest.find({
-    contestDate: {$ne: null},
-    $expr:{
-      $and:[
-        {$gte:[{$add:['$contestDate','$duration']}, currentDate]},
-        {$lte: ['$contestDate', currentDate]}
-      ]
-    }
-  }).populate('problems')
+const listByState = (state, order) => async (req, res) => {
+  const contests = (await Contest.find({ published: true }).sort({ contestDate: order }).populate(SETTER).lean())
+    .filter((c) => contestState(c) === state)
+  const participants = state === 'upcoming' ? new Map() : await participantsOf(contests.map((c) => c._id))
+  const data = contests.map((c) => ({ ...summary(c), participants: participants.get(String(c._id)) || 0 }))
+  res.json(new ApiResponse(200, data, 'Fetched contests'))
+}
 
-  const currentContests = info.map(contest=>({
-    id: contest._id,
-    round: contest.round,
-    contestName: `Codeflow ${contest.level} Contest`,// ${contest.round}`,
-    problems: contest.problems.map(({ _id, title }) => ({ _id, title })),
-    duration: contest.duration,
-    contestDate: contest.contestDate
-  }))
+export const getPastContests = listByState('past', -1)
+export const getCurrentContest = listByState('live', 1)
+export const getUpcomingContests = listByState('upcoming', 1)
 
-  res.status(200).json(new ApiResponse(200,currentContests, 'Fetched current contests successfully'))
-})
+/** A setter's own contests, including ones still waiting for approval. */
+export const getMyContests = async (req, res) => {
+  const contests = await Contest.find({ setter: req.user.id }).sort({ round: -1 }).populate(SETTER).lean()
+  res.json(new ApiResponse(200, contests.map((c) => ({ ...summary(c), proposedDate: c.proposedDate })), 'Fetched your contests'))
+}
 
-export const getUpcomingContests = asyncHandler(async(req,res)=>{
-  const currentDate = new Date()
-  const info = await Contest.find({
-    contestDate:{$gt: currentDate}
-  }).select('level round contestDate duration').sort({contestDate:1}).populate('setter')
-  const upcoming = info.map(({ level, round, contestDate, duration, setter }) => ({
-      round,
-      contestName: `Codeflow ${level} Contest ${round}`,
-      date:contestDate,
-      duration,
-      setter
-  }));
-  res.status(200).json(new ApiResponse(200,upcoming, 'Fetched upcoming contests successfully'));
-})
+export const getContest = async (req, res) => {
+  const contest = await Contest.findById(req.params.id).populate(SETTER).lean()
+  const visible = canSeeProblems(contest, req.user)
+  if (!contest || (contestState(contest) === 'pending' && !visible)) throw new ApiError(404, 'Contest not found')
 
-export const createContest = asyncHandler(async(req,res)=>{
-  console.log(req.body)
-  const {level, problems, contestDate, duration} = contestSchema.parse(req.body)
-  console.log(level,problems,contestDate, duration)
+  const problems = visible
+    ? await Problem.find({ contest: contest._id }).select('id title tags').sort({ id: 1 }).lean()
+    : []
+  const progress = await progressOf(req.user, problems.map((p) => p._id))
 
-  const round = await Contest.countDocuments()+1
+  res.json(
+    new ApiResponse(
+      200,
+      {
+        ...summary(contest),
+        problems: problems.map((p) => ({ ...p, progress: progress.get(String(p._id)) || null })),
+        // Lets the page count down correctly on a computer whose clock is off.
+        serverTime: new Date(),
+      },
+      'Fetched contest'
+    )
+  )
+}
 
-  //create contest for contest id
+export const getStandings = async (req, res) => {
+  const contest = await Contest.findById(req.params.id).lean()
+  if (!contest || !['live', 'past'].includes(contestState(contest))) {
+    throw new ApiError(404, 'Standings open when the contest starts')
+  }
+  const [problems, submissions] = await Promise.all([
+    Problem.find({ contest: contest._id }).select('id title').sort({ id: 1 }).lean(),
+    Submission.find({ contest: contest._id })
+      .select('submittedBy problem message status submittedAt')
+      .sort({ submittedAt: 1 })
+      .lean(),
+  ])
+  const rows = computeStandings({
+    contestDate: contest.contestDate,
+    problemIds: problems.map((p) => p._id),
+    submissions: submissions.filter((s) => String(s.submittedBy) !== String(contest.setter)),
+  })
+  const users = await User.find({ _id: { $in: rows.map((r) => r.user) } }).select('name username').lean()
+  const byId = new Map(users.map((u) => [String(u._id), u]))
 
+  res.json(
+    new ApiResponse(
+      200,
+      {
+        problems,
+        rows: rows
+          .filter((r) => byId.has(r.user))
+          .map(({ rank, solved, penalty, cells, user }) => ({ rank, solved, penalty, cells, ...publicUser(byId.get(user)) })),
+      },
+      'Fetched standings'
+    )
+  )
+}
+
+export const createContest = async (req, res) => {
+  const { level, problems, contestDate, duration } = contestSchema.parse(req.body)
+
+  // Counting contests would reuse a number after one is rejected.
+  const latest = await Contest.findOne().sort({ round: -1 }).select('round').lean()
   const contest = new Contest({
-    level, contestDate, duration, round, problems:[], setter: req.user.id
+    level,
+    duration,
+    round: (latest?.round || 0) + 1,
+    setter: req.user.id,
+    proposedDate: contestDate,
+    published: false,
   })
 
-  await contest.save()
-
-  //create problems with that c id ref.
-  const insertedProblems = await Promise.all(
-    problems.map(async(problem)=>{
-      const testCases = problem.testCases.map(tc=>new TestCase(tc))
-      const insertedTcs = await TestCase.insertMany(testCases)
-
-      const newProblem = new Problem({
-        id: problem.id,
+  const testIds = []
+  try {
+    for (const [i, problem] of problems.entries()) {
+      const tests = await TestCase.insertMany(problem.testCases)
+      testIds.push(...tests.map((t) => t._id))
+      const saved = await Problem.create({
+        id: String.fromCharCode(65 + i),
         title: problem.title,
         statement: problem.statement,
-        contest: contest._id, 
-        testCases: insertedTcs.map(tc=>tc._id),
-        samples: problem.samples || 2,
-        checker: problem.checker || 'default', 
-        rating: 0
+        contest: contest._id,
+        testCases: tests.map((t) => t._id),
+        samples: Math.min(problem.samples, tests.length),
+        tags: problem.tags,
+        timeLimitMs: problem.timeLimitMs,
+        checker: 'default',
       })
-      return newProblem.save()
-    })
-  )
+      contest.problems.push(saved._id)
+    }
+    await contest.save()
+  } catch (err) {
+    // Leave no half-saved contest behind.
+    await Problem.deleteMany({ contest: contest._id })
+    await TestCase.deleteMany({ _id: { $in: testIds } })
+    throw err
+  }
 
-  contest.problems = insertedProblems.map(p=>p._id)
-  await contest.save()
-  await contest.populate('problems')
-  res.status(201).json(new ApiResponse(201,contest,'Contest created successfully'))
-})
+  res.status(201).json(new ApiResponse(201, { id: contest._id, contestName: contestName(contest) }, 'Contest sent for review'))
+}

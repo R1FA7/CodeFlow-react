@@ -1,9 +1,10 @@
-import mongoose, { Schema } from "mongoose";
+import mongoose, { Schema } from 'mongoose'
+
 const testCaseSchema = new Schema({
-    input: String,
-    output: String,
-});
+  input: String,
+  output: String,
+})
 
-const TestCase = mongoose.model("TestCase", testCaseSchema);
+const TestCase = mongoose.model('TestCase', testCaseSchema)
 
-export default TestCase;
+export default TestCase

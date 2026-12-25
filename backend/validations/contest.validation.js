@@ -1,34 +1,38 @@
-// import z from 'zod'
+import { z } from 'zod'
+import { LEVELS } from '../models/contest.js'
 
-// export const contestSchema = z.object({
-//   level:z.enum(["Beginner", "Intermediate", "Expert"]),
-//   round:z.number().int().positive(),
-//   setter:z.string(),
-//   problems:z.array(z.string()),
-//   contestDate: z.date(),
-//   duration:z.number().positive(),
-//   published:z.boolean().optional().default(false)
-// })
-import z from 'zod';
+const MINUTE = 60 * 1000
+
+const optionalDate = z
+  .union([z.literal(''), z.null(), z.coerce.date('Pick a valid date')])
+  .optional()
+  .transform((v) => v || null)
+
+const problem = z
+  .object({
+    title: z.string().trim().min(1, 'Every problem needs a title').max(120),
+    statement: z.string().trim().min(1, 'Every problem needs a statement').max(20_000),
+    samples: z.number().int().min(1).max(5).optional().default(2),
+    timeLimitMs: z.number().int().min(500).max(10_000).optional().default(2000),
+    tags: z.array(z.string().trim().toLowerCase().min(1).max(24)).max(6).optional().default([]),
+    testCases: z
+      .array(z.object({ input: z.string(), output: z.string() }))
+      .min(1, 'Every problem needs at least one test case')
+      .max(100, 'A problem can have up to 100 test cases'),
+  })
 
 export const contestSchema = z.object({
-  level: z.enum(["Beginner", "Intermediate", "Expert"]),
-  contestDate: z.string().optional().transform(str => str?  new Date(str) : null),
-  duration: z.number().positive(),
-  problems: z.array(
-    z.object({
-      id: z.string(),
-      title: z.string(),
-      statement: z.string(),
-      samples: z.number().optional(),
-      checker: z.string().optional(),
-      testCases: z.array(
-        z.object({
-          input: z.string(),
-          output: z.string()
-        })
-      )
-    })
-  ),
-  published: z.boolean().optional().default(false)
-});
+  level: z.enum(LEVELS, 'Pick a level'),
+  contestDate: optionalDate,
+  duration: z
+    .number('Enter a duration')
+    .min(10 * MINUTE, 'A contest runs for at least 10 minutes')
+    .max(24 * 60 * MINUTE, 'A contest runs for at most 24 hours'),
+  problems: z.array(problem).min(1, 'Add at least one problem').max(26, 'A contest can have up to 26 problems'),
+})
+
+export const scheduleSchema = z.object({
+  date: z.coerce
+    .date('Pick a date and time')
+    .refine((d) => d.getTime() > Date.now() - 5 * MINUTE, 'Pick a time in the future'),
+})

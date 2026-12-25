@@ -1,11 +1,16 @@
-import { Router } from "express";
-import { createSubmission, getAllSubmissions, runPlayground } from "../controllers/submissionController.js";
-import { verifyJWT } from "../middlewares/verifyJWT.js";
+import { Router } from 'express'
+import {
+  createSubmission, getAllSubmissions, getSubmission, runOnSamples, runPlayground,
+} from '../controllers/submissionController.js'
+import { runLimiter, submitLimiter } from '../middlewares/rateLimit.js'
+import { optionalAuth, verifyJWT } from '../middlewares/verifyJWT.js'
 
-const submissionRouter = Router() 
+const submissionRouter = Router()
 
 submissionRouter.get('/', verifyJWT, getAllSubmissions)
-submissionRouter.post('/', verifyJWT, createSubmission)
-submissionRouter.post('/playground', runPlayground)
+submissionRouter.post('/', verifyJWT, submitLimiter, createSubmission)
+submissionRouter.post('/playground', optionalAuth, runLimiter, runPlayground)
+submissionRouter.post('/run', optionalAuth, runLimiter, runOnSamples)
+submissionRouter.get('/:id', verifyJWT, getSubmission)
 
-export { submissionRouter };
+export { submissionRouter }

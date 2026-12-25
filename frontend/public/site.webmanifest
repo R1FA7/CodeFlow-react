@@ -1,0 +1,10 @@
+{
+  "name": "CodeFlow",
+  "short_name": "CodeFlow",
+  "description": "Programming contests in your browser",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fa",
+  "theme_color": "#f4f7fa",
+  "icons": [{ "src": "/balloon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

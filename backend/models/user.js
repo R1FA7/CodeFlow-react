@@ -1,41 +1,35 @@
-import bcrypt from "bcrypt";
-import { Schema, SchemaTypes, model } from "mongoose";
-import Transaction from "./transaction.js";
+import bcrypt from 'bcrypt'
+import { Schema, SchemaTypes, model } from 'mongoose'
+import Transaction from './transaction.js'
 
-const userSchema = new Schema({
-  name: String,
-  email: String,
-  username: String,
-  password: String,
-  setter: { type: Boolean, default: false },
-  admin: { type: Boolean, default: false },
-  transactions: [
-    {
-      type: SchemaTypes.ObjectId,
-      ref: "Transaction",
-      default: [],
-    },
-  ],
-});
+const userSchema = new Schema(
+  {
+    name: String,
+    email: { type: String, unique: true, sparse: true },
+    username: { type: String, unique: true, sparse: true },
+    password: String,
+    setter: { type: Boolean, default: false },
+    admin: { type: Boolean, default: false },
+    tokenVersion: { type: Number, default: 0 },
+    transactions: [{ type: SchemaTypes.ObjectId, ref: 'Transaction' }],
+  },
+  { timestamps: true }
+)
 
 userSchema.methods.rating = async function () {
-  const { transactions } = this;
-  const t = await Transaction.find({ _id: { $in: transactions } });
-  return t.reduce((a, b) => a + b.delta, 0);
-};
+  const rows = await Transaction.find({ user: this._id }).select('delta').lean()
+  return rows.reduce((sum, t) => sum + (t.delta || 0), 0)
+}
 
-userSchema.pre("save", async function (next) {
-  try {
-    if (!this.isModified("password")) return next();
-    const salt = await bcrypt.genSalt(10);
-    const hashed = await bcrypt.hash(this.password, salt);
-    this.password = hashed;
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
+userSchema.pre('save', async function () {
+  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10)
+})
 
-const User = model("User", userSchema);
+const User = model('User', userSchema)
 
-export default User;
+// Accounts made before these indexes existed may already share a name.
+User.on('index', (err) => {
+  if (err) console.warn('Could not build the unique indexes on users:', err.message)
+})
+
+export default User

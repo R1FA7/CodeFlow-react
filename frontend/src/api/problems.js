@@ -1,12 +1,4 @@
-import { API_PATHS } from "../utils/apiPaths"
-import { axiosInstance } from "../utils/axiosInstance"
+import { getData } from "./client";
 
-export const getProblems = async() => {
-  const res = await axiosInstance.get(API_PATHS.PROBLEMS.GET_PROBLEMS)
-  return res
-}
-
-export const getProblem = async(id) => {
-  const res = await axiosInstance.get(API_PATHS.PROBLEMS.GET_PROBLEM(id))
-  return res?.data
-}
+export const getProblems = () => getData("/problems");
+export const getProblem = (id) => getData(`/problems/${id}`);

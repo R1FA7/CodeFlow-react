@@ -1,19 +1,9 @@
-import User from "../models/user.js";
-import { ApiError } from "../utils/ApiError.js";
+import { canHost } from '../services/users.js'
+import { ApiError } from '../utils/ApiError.js'
 
-export async function verifySetter(req, res, next) {
-    try {
-      const user = await User.findById(req.user.id);
-      if ((await user.rating()) < 100) {
-        if (!user.admin) throw new ApiError(403,'Access denied: only setter')
-      }
-      next();
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({
-        success: false,
-        message:'Internal Server error',
-        error:err,
-      });
-    }
+export const verifySetter = async (req, res, next) => {
+  if (!(await canHost(req.user.doc))) {
+    throw new ApiError(403, 'Reach a rating of 100 to host contests')
+  }
+  next()
 }

@@ -1,77 +1,42 @@
-import { randomBytes } from 'crypto';
-import CodeShare from "../models/codeShare.js";
-import { ApiError } from "../utils/ApiError.js";
-import { ApiResponse } from "../utils/ApiResponse.js";
-import { asyncHandler } from "../utils/asyncHandler.js";
-import { codeShareSchema } from '../validations/codeShare.validation.js';
+import { randomBytes } from 'crypto'
+import CodeShare from '../models/codeShare.js'
+import { ApiError } from '../utils/ApiError.js'
+import { ApiResponse } from '../utils/ApiResponse.js'
+import { codeShareSchema } from '../validations/codeShare.validation.js'
 
-export const storeCode = asyncHandler(async (req, res) => {
-  const { description, language, code, stdin } = codeShareSchema.parse(req.body);
+export const storeCode = async (req, res) => {
+  const snippet = codeShareSchema.parse(req.body)
+  const saved = await CodeShare.create({
+    ...snippet,
+    shareId: randomBytes(8).toString('base64url'),
+    author: req.user.id,
+  })
+  res.status(201).json(new ApiResponse(201, { shareId: saved.shareId }, 'Link created'))
+}
 
-  // Generate unique share ID (8 characters)
-  const shareId = randomBytes(4).toString('hex');
+export const getCode = async (req, res) => {
+  const snippet = await CodeShare.findOneAndUpdate(
+    { shareId: String(req.params.shareId) },
+    { $inc: { views: 1 } },
+    { returnDocument: 'after', timestamps: false }
+  )
+    .select('shareId description language code stdin author createdAt views')
+    .populate('author', 'name username -_id')
+  if (!snippet) throw new ApiError(404, 'That snippet no longer exists')
+  res.json(new ApiResponse(200, snippet, 'Fetched snippet'))
+}
 
-  const metaData = new CodeShare({
-    shareId,
-    description: description || `${language} code snippet`,
-    language,
-    code,
-    stdin: stdin || '',
-    author: req.user?.id || null // Optional: allow anonymous sharing
-  });
-
-  await metaData.save();
-  
-  res.status(201).json(
-    new ApiResponse(
-      201, 
-      { 
-        shareId: metaData.shareId,
-        id: metaData._id 
-      }, 
-      'Code stored successfully'
-    )
-  );
-});
-
-export const getCode = asyncHandler(async (req, res) => {
-  const { shareId } = req.params;
-
-  const code = await CodeShare.findOne({ shareId })
-    .select('description language code stdin author createdAt views')
-    .populate('author', 'username email');
-
-  if (!code) throw new ApiError(404, 'Code not found');
-
-  // Increment view count
-  code.views += 1;
-  await code.save();
-
-  res.status(200).json(
-    new ApiResponse(200, code, 'Fetched code successfully')
-  );
-});
-
-// Optional: Get user's shared codes
-export const getMySharedCodes = asyncHandler(async (req, res) => {
-  const codes = await CodeShare.find({ author: req.user.id })
+export const getMySharedCodes = async (req, res) => {
+  const snippets = await CodeShare.find({ author: req.user.id })
     .select('shareId description language createdAt views')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .limit(200)
+    .lean()
+  res.json(new ApiResponse(200, snippets, 'Fetched your snippets'))
+}
 
-  res.status(200).json(
-    new ApiResponse(200, codes, 'Fetched your shared codes')
-  );
-});
-
-// Optional: Delete shared code
-export const deleteCode = asyncHandler(async (req, res) => {
-  const { shareId } = req.params;
-
-  const code = await CodeShare.findOne({ shareId, author: req.user.id });
-  if (!code) throw new ApiError(404, 'Code not found or unauthorized');
-
-  await code.deleteOne();
-  res.status(200).json(
-    new ApiResponse(200, null, 'Code deleted successfully')
-  );
-});
+export const deleteCode = async (req, res) => {
+  const { deletedCount } = await CodeShare.deleteOne({ shareId: String(req.params.shareId), author: req.user.id })
+  if (!deletedCount) throw new ApiError(404, 'That snippet no longer exists')
+  res.json(new ApiResponse(200, null, 'Snippet deleted'))
+}

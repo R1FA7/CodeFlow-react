@@ -1,18 +1,15 @@
-import { API_PATHS } from "../utils/apiPaths"
-import { axiosInstance } from "../utils/axiosInstance"
+import { getData } from "./client";
 
-export const submitProblem = async({code, language, problemId}) => {
-  const res = await axiosInstance.post(API_PATHS.SUBMISSION.CREATE_SUBMISSIONS,{code, language, problem:problemId})
-  return res
-}
-// const wait = ms => new Promise(resolve=>setTimeout(resolve,ms))
-export const getAllSubmissions = async() => {
-  // await wait(5000)
-  const res = await axiosInstance.get(API_PATHS.SUBMISSION.GET_SUBMISSIONS)
-  return res
-}
+export const submitProblem = ({ code, language, problemId }) =>
+  getData("/submission", { method: "POST", body: { code, language, problem: problemId } });
+export const runOnSamples = ({ code, language, problemId }) =>
+  getData("/submission/run", { method: "POST", body: { code, language, problem: problemId } });
+export const runPlaygroundCode = ({ code, language, stdin }) =>
+  getData("/submission/playground", { method: "POST", body: { code, language, input: stdin } });
 
-export const runPlaygroundCode = async({code, language,stdin}) => {
-  const res  = await axiosInstance.post(API_PATHS.SUBMISSION.RUN_PLAYGROUND,{code, language, input:stdin})
-  return res 
-}
+export const getSubmission = (id) => getData(`/submission/${id}`);
+export const getSubmissions = (filters) => {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+  return getData(`/submission?${query}`);
+};
+
