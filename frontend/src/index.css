@@ -230,8 +230,8 @@
   .standings .cell { min-width: 58px; height: 46px; padding: 4px; text-align: center; line-height: 1.15; border-radius: 6px; }
   .standings tbody .cell { background: var(--sunken); }
   .standings thead .balloon { margin: 0 auto; }
-  .standings .cell-solved { background: var(--good-ground); color: var(--good); }
-  .standings .cell-tried { background: var(--bad-ground); color: var(--bad); }
+  .standings tbody .cell-solved { background: var(--good-ground); color: var(--good); }
+  .standings tbody .cell-tried { background: var(--bad-ground); color: var(--bad); }
   .standings .cell-first { box-shadow: inset 0 0 0 2.5px var(--good); }
   .cell b, .cell small { display: block; font-variant-numeric: tabular-nums; }
   .cell small { font-size: 0.82rem; }
@@ -241,7 +241,8 @@
   .next-contest > div, .live-card > div { flex: 1 1 300px; }
   .live-list { display: grid; gap: 16px; }
   .next-contest-clock { display: flex; flex-direction: column; line-height: 1.2; }
-  .next-contest-clock span { font-size: 0.95rem; }
+  .next-contest-clock > span:first-child { font-size: 0.95rem; }
+  .page-head .next-contest-clock { color: var(--ink); }
   .countdown { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 
   /* Home */
@@ -394,7 +395,7 @@
   @media (max-width: 960px) {
     .topbar-nav, .topbar-account { display: none; }
     .menu-btn { display: grid; }
-    .filters { grid-template-columns: 1fr 1fr; }
+    .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filters input { grid-column: 1 / -1; }
     .scoring { grid-template-columns: minmax(0, 1fr); gap: 28px; }
     .hero-inner { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 48px; }
@@ -436,7 +437,7 @@
     .sample, .run-grid { grid-template-columns: minmax(0, 1fr); }
     .saved { display: none; }
     .solve-tools { justify-content: space-between; }
-    .contest-bar > a:first-child { display: none; }
+    .contest-bar > :first-child { display: none; }
     .problem-list > li { flex-wrap: wrap; }
     .standings th, .standings td { padding: 6px; }
     .standings .cell { min-width: 48px; }
